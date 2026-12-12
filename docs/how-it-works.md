@@ -231,7 +231,10 @@ against Alpine's advisories, as they were before the image changed its `ID`.
 They are not matched against Docker's own advisories for these images.
 
 Once a Trivy release recognises the image itself, it no longer reports no OS,
-and the fallback stops applying without a change here.
+and the fallback stops applying without a change here. That release reports the
+family as `dhi` (aquasecurity/trivy#11027), and when the job sees it, it warns
+that the step is dead code and can be deleted. The Renovate pull request that
+brings that Trivy version in is where the warning first appears.
 
 ## The SBOM
 

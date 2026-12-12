@@ -397,6 +397,10 @@ jobs:
       # none is the distribution taken from `ID_LIKE` and `VERSION_ID` and
       # passed as `--distro`. Once Trivy recognises the image itself, this
       # leaves it alone.
+      #
+      # A workaround, not a feature: when Trivy reports the family as `dhi` (its
+      # name for these images from aquasecurity/trivy#11027 on), the job warns
+      # that this step can be deleted, along with the two `--distro` lines.
       - name: Detect the distribution
         id: distro
         if: inputs.push || inputs.scan
@@ -412,6 +416,9 @@ jobs:
             --format json \
             --output "${RUNNER_TEMP}/os.json"
           family=$(jq -r '.Metadata.OS.Family // "none"' "${RUNNER_TEMP}/os.json")
+          if [[ "${family}" == "dhi" ]]; then
+            echo "::warning title=Workaround::Trivy now recognises Docker Hardened Images natively. Delete the 'Detect the distribution' step and both --distro lines from build-and-push.yaml."
+          fi
           if [[ "${family}" != "none" ]]; then
             echo "Trivy detects ${family}."
             exit 0
