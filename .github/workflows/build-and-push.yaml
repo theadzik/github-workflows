@@ -391,6 +391,65 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
           echo "Built ${digest}"
 
+      # Docker Hardened Images on Alpine say `ID=dhi` in /etc/os-release and ship
+      # no /etc/alpine-release, so Trivy finds no OS: OS packages go unscanned
+      # and the SBOM has no operating-system component. Only when Trivy finds
+      # none is the distribution taken from `ID_LIKE` and `VERSION_ID` and
+      # passed as `--distro`. Once Trivy recognises the image itself, this
+      # leaves it alone.
+      #
+      # A workaround, not a feature: when Trivy reports the family as `dhi` (its
+      # name for these images from aquasecurity/trivy#11027 on), the job warns
+      # that this step can be deleted, along with the two `--distro` lines.
+      - name: Detect the distribution
+        id: distro
+        if: inputs.push || inputs.scan
+        run: |-
+          set -euo pipefail
+          layout="${RUNNER_TEMP}/layout"
+          blob() { echo "${layout}/blobs/sha256/${1#sha256:}"; }
+
+          trivy image \
+            --config "${RUNNER_TEMP}/trivy.yaml" \
+            --input "${layout}" \
+            --scanners vuln \
+            --format json \
+            --output "${RUNNER_TEMP}/os.json"
+          family=$(jq -r '.Metadata.OS.Family // "none"' "${RUNNER_TEMP}/os.json")
+          if [[ "${family}" == "dhi" ]]; then
+            echo "::warning title=Workaround::Trivy now recognises Docker Hardened Images natively. Delete the 'Detect the distribution' step and both --distro lines from build-and-push.yaml."
+          fi
+          if [[ "${family}" != "none" ]]; then
+            echo "Trivy detects ${family}."
+            exit 0
+          fi
+
+          # The first platform's manifest; the scan below covers the others.
+          manifest=$(jq -r '.manifests[0].digest' "${layout}/index.json")
+          if [[ "$(jq -r '.manifests[0].mediaType' "${layout}/index.json")" == "application/vnd.oci.image.index.v1+json" ]]; then
+            manifest=$(jq -r '[.manifests[] | select((.platform.os // "unknown") != "unknown")][0].digest' "$(blob "${manifest}")")
+          fi
+
+          # Top layer down; the first one holding the file wins. Read, never
+          # sourced: it comes from the base image.
+          release=""
+          for layer in $(jq -r '.layers[].digest' "$(blob "${manifest}")" | tac); do
+            release=$(tar -xOf "$(blob "${layer}")" --wildcards '*etc/os-release' 2>/dev/null || true)
+            [[ -n "${release}" ]] && break
+          done
+          field() { sed -n "s/^$1=//p" <<< "${release}" | tr -d '"'; }
+          id=$(field ID)
+          like=$(field ID_LIKE)
+          version=$(field VERSION_ID)
+
+          if [[ -z "${like}" || -z "${version}" ]]; then
+            echo "Trivy detects no distribution, and os-release names no ID_LIKE to fall back on."
+            exit 0
+          fi
+          distro="${like%% *}/${version}"
+          echo "distro=${distro}" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Scan::Trivy does not recognise ID=${id}; scanning as ${distro}, from ID_LIKE. Packages are matched against that distribution's advisories."
+
       # `--platform` is accepted but silently ignored for `--input`, so each
       # platform is scanned with index.json rewritten to name only that one.
       - name: Scan every platform for vulnerabilities
@@ -398,6 +457,7 @@ jobs:
         env:
           SEVERITY: ${{ steps.severity.outputs.severity }}
           FAIL_ON_VULNERABILITIES: ${{ inputs.fail-on-vulnerabilities }}
+          DISTRO: ${{ steps.distro.outputs.distro }}
         run: |-
           set -euo pipefail
           layout="${RUNNER_TEMP}/layout"
@@ -407,6 +467,7 @@ jobs:
             trivy image \
               --config "${RUNNER_TEMP}/trivy.yaml" \
               --input "${layout}" \
+              ${DISTRO:+--distro "${DISTRO}"} \
               --severity "${SEVERITY}" \
               --ignore-unfixed \
               --exit-code 1 \
@@ -532,11 +593,14 @@ jobs:
       # build. Describes the first platform in the index.
       - name: Generate image SBOM from the layout
         if: inputs.push
+        env:
+          DISTRO: ${{ steps.distro.outputs.distro }}
         run: |-
           set -euo pipefail
           trivy image \
             --config "${RUNNER_TEMP}/trivy.yaml" \
             --input "${RUNNER_TEMP}/layout" \
+            ${DISTRO:+--distro "${DISTRO}"} \
             --format cyclonedx \
             --output sbom.cdx.json
 

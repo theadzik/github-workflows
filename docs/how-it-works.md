@@ -214,6 +214,28 @@ either one without anyone noticing.
 A private key in a layer fails the build. `ignore-unfixed` does not hide it, and
 neither does `fail-on-vulnerabilities: false`.
 
+## A distribution Trivy does not recognise
+
+Since 2 December 2026, Docker Hardened Images on Alpine identify themselves as
+`ID="dhi"` with `ID_LIKE="alpine"` in `/etc/os-release`. They ship no
+`/etc/alpine-release`. Trivy v0.74.0 does not recognise that `ID` and detects no
+operating system. The scan then skips every OS package and reports the image
+clean, and the SBOM has no `operating-system` component. Debian Hardened Images
+are not affected, because Trivy still finds `/etc/debian_version`.
+
+So after the build, the job asks Trivy which OS it detects. Only when the answer
+is none does it read `/etc/os-release` from the first platform's layers and pass
+`--distro <ID_LIKE>/<VERSION_ID>` to the image scan and the image SBOM, for
+example `alpine/3.24`. The job then logs a notice. The packages are matched
+against Alpine's advisories, as they were before the image changed its `ID`.
+They are not matched against Docker's own advisories for these images.
+
+Once a Trivy release recognises the image itself, it no longer reports no OS,
+and the fallback stops applying without a change here. That release reports the
+family as `dhi` (aquasecurity/trivy#11027), and when the job sees it, it warns
+that the step is dead code and can be deleted. The Renovate pull request that
+brings that Trivy version in is where the warning first appears.
+
 ## The SBOM
 
 The SBOM is CycloneDX, written by Trivy from the same layout it scanned.
