@@ -46,6 +46,9 @@ updates:
       pre-commit:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "docker"
     directories:
@@ -60,3 +63,11 @@ updates:
       fixtures:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # No npm entry, on purpose. tests/fixtures/source-deps/package-lock.json pins
+  # lodash@4.17.11 because the source-deps test needs a known vulnerability to
+  # find. A Dependabot bump to a fixed lodash would turn that test into one that
+  # passes without testing anything.
