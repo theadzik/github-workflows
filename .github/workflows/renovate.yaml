@@ -1,0 +1,55 @@
+name: Renovate
+
+# Dependabot cannot see the Trivy and Cosign versions the reusable workflow
+# installs. They are action inputs, not `uses:` references, and Dependabot only
+# bumps the latter. Renovate reads them with two regex managers, and
+# `enabledManagers` in renovate.json5 holds it to those so it never races
+# Dependabot over a file Dependabot owns.
+on:
+  schedule:
+    # Weekly, like the Dependabot entries. Nothing here merges itself, so a
+    # denser cron would only open the same PRs sooner.
+    - cron: "44 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    name: Renovate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The App token, not GITHUB_TOKEN: a PR opened with GITHUB_TOKEN triggers
+      # no workflows, so test-build-and-push.yaml would never run on a tool
+      # bump. Not a PAT either: its scope would follow its owner's account to
+      # every repo it can reach. The App token is scoped to this repo and
+      # expires with the run.
+      #
+      # Narrowed to what Renovate does here. `workflows: write` because every
+      # file it edits is under .github/workflows/, and GitHub rejects a push
+      # touching one without it. `issues: write` is the Dependency Dashboard.
+      - name: Generate GitHub App token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RENOVATE_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+          permission-workflows: write
+
+      # No checkout step: Renovate clones the repository itself and reads
+      # .github/renovate.json5 from that clone.
+      - name: Renovate
+        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
+        with:
+          token: ${{ steps.generate-token.outputs.token }}
+        env:
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          LOG_LEVEL: info
