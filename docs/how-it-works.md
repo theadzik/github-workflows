@@ -534,11 +534,17 @@ writes the signature as an OCI referrer with the predicate
 `https://sigstore.dev/cosign/sign/v1`. Version 2.x wrote a
 `sha256-<digest>.sig` tag instead. Which one an admission controller accepts
 should not change because an installer default changed. Dependabot does not
-track this input.
+track this input; Renovate does (see below).
 
 `trivy` is installed by `aquasecurity/setup-trivy` with an explicit `version`,
 because the scan is a CLI loop rather than an action. Raising it changes what the
 gate catches, so raise it deliberately.
+
+Renovate opens the pull requests that raise these two versions, because no
+Dependabot ecosystem reads an action's inputs. It runs weekly from
+`.github/workflows/renovate.yaml` with a GitHub App token, so
+`test-build-and-push.yaml` runs on each bump before it can be merged. Minor and
+patch bumps of both tools share one pull request; a major gets its own.
 
 `oras` is installed by `oras-project/setup-oras`, pinned by SHA, with an
 explicit `version`. That action carries the SHA256 of each official release and

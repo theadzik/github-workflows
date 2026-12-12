@@ -1,0 +1,55 @@
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: ["config:recommended"],
+
+  // Dependabot owns github-actions, pre-commit and docker here. Renovate is
+  // enabled for the two tool versions no Dependabot ecosystem reads: the
+  // `version` given to setup-trivy and the `cosign-release` given to
+  // cosign-installer. Dependabot bumps those actions' `uses:` lines, never their
+  // inputs. Any manager enabled beyond custom.regex would race Dependabot for
+  // files it already updates.
+  enabledManagers: ["custom.regex"],
+
+  customManagers: [
+    {
+      // Only the `version` directly under setup-trivy's `with:`, so no other
+      // action's `version` input is ever matched.
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      matchStrings: [
+        "aquasecurity/setup-trivy@[^\\n]*\\n\\s+with:\\n\\s+version: (?<currentValue>v\\S+)",
+      ],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "aquasecurity/trivy",
+    },
+    {
+      // Both workflows pin it, and they are bumped together in one PR.
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      matchStrings: ["cosign-release: (?<currentValue>v\\S+)"],
+      datasourceTemplate: "github-releases",
+      depNameTemplate: "sigstore/cosign",
+    },
+  ],
+
+  // Mirrors the `cooldown: default-days: 7` the Dependabot entries carry.
+  minimumReleaseAge: "7 days",
+
+  // No `schedule` here on purpose. The cron in renovate.yaml is the schedule; a
+  // second one here would be a silent gate to keep in step with it.
+
+  // config:recommended allows two new PRs an hour, which assumes Renovate runs
+  // every hour. Run weekly, that would hold the rest back for another week.
+  prHourlyLimit: 0,
+
+  // The same split as the Dependabot groups: minors and patches of both tools
+  // in one PR, and each major on its own. A cosign major can move where the
+  // signature is written; a Trivy major can change what the gate catches.
+  packageRules: [
+    {
+      matchManagers: ["custom.regex"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "tool pins",
+    },
+  ],
+}
